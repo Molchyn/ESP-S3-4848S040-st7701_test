@@ -1,0 +1,33 @@
+# PlatformIO
+.pio/
+.pioenvs/
+.piolibdeps/
+build/
+managed_components/
+
+# ESP-IDF
+sdkconfig
+sdkconfig.old
+dependencies.lock
+
+# Build artifacts
+*.o
+*.a
+*.elf
+*.bin
+*.map
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temporary files
+tmp/
+temp/

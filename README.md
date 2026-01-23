@@ -1,188 +1,358 @@
-# ESP32-4848S040 Chamber Controller
+# ESP32-4848S040C_I Temperature Chamber Controller
 
-A comprehensive temperature chamber controller combining display, sensor, motor, and PID control functionalities.
+**ESP-IDF Implementation** for ESP32-S3-4848S040 with comprehensive temperature control system featuring ST7701S display, GT911 touch, dual DS18B20 sensors, and TEC control via HR8833 motor driver.
 
 ## Features
 
-- **ST7701S RGB Display**: 480x480 4.0" IPS LCD display via GFX Library
-- **Temperature Monitoring**: 2x DS18B20 temperature sensors (inlet/outlet)
-- **Motor Control**: Wemos HR8833 I2C motor driver for TEC/cooling element
-- **PID Control**: Automatic temperature regulation with tunable parameters
-- **EEPROM Storage**: Persistent configuration storage
-- **Serial Interface**: Command-line control and monitoring
-- **Real-time Display**: Live temperature and control status visualization
+- **ST7701S RGB Display**: 480x480 4.0" IPS LCD via ESP-IDF esp_lcd_rgb_panel
+- **LVGL Rich UI**: Interactive interface with temperature displays, real-time charts, and touch controls
+- **GT911 Touch**: Capacitive touch input for on-screen controls
+- **Temperature Monitoring**: 2x DS18B20 sensors (inlet/outlet) with non-blocking OneWire
+- **TEC Control**: Bidirectional TEC1-12706 control via LOLIN HR8833 I2C motor driver
+- **PID Control**: Automatic temperature regulation with real-time tuning
+- **Web Interface**: Full-featured web dashboard with charts and controls
+- **Serial Interface**: Plain-text command interface for configuration and monitoring
+- **NVS Storage**: Persistent parameter storage with automatic load/save
+- **Task-Based Architecture**: Responsive main loop with minimal delays
 
 ## Hardware Configuration
 
-### Display (ST7701S RGB)
+### Display (ST7701S RGB Panel)
 - **Size**: 480x480 pixels, 4.0" IPS LCD
-- **Interface**: RGB parallel interface with command SPI
-- **Backlight**: GPIO38 (PWM capable)
+- **Interface**: RGB parallel interface (16-bit) + SPI command interface
+- **Driver**: ESP-IDF esp_lcd_rgb_panel + esp_lcd_panel_io
+- **Backlight**: GPIO38 with PWM brightness control
+
+### Touch Controller (GT911)
+- **Interface**: I2C
+- **I2C Pins**: SDA=GPIO19, SCL=GPIO45
+- **I2C Address**: 0x5D (or 0x14)
+- **Resolution**: Full 480x480 touch points
+- **Note**: GPIO45 is input-only on some ESP32-S3 variants; external pullup may be required
 
 ### Temperature Sensors (DS18B20)
-- **Bus**: OneWire on GPIO37
-- **Resolution**: 12-bit (0.0625°C)
+- **Bus**: OneWire on GPIO35
+- **Resolution**: 12-bit (0.0625°C precision)
 - **Sensors**: 2x (inlet and outlet)
-- **Sample Interval**: 750ms
+- **Implementation**: Non-blocking timer-based conversions
+- **Sample Interval**: 750ms (12-bit conversion time)
 
-### Motor Driver (HR8833)
-- **Interface**: I2C (0x30)
-- **I2C Bus**: GPIO19 (SDA), GPIO45 (SCL)
-- **Power Range**: -15000 to +15000 (units depend on library)
+### Motor Driver (LOLIN HR8833)
+- **Interface**: I2C
+- **I2C Pins**: SDA=GPIO36, SCL=GPIO37
+- **I2C Address**: 0x30
+- **Power Range**: -15000 to +15000 (bidirectional)
+- **TEC Device**: TEC1-12706 thermoelectric cooler
+- **Control**: Direction (CW/CCW) + PWM duty cycle (0-100%)
 
-### I2C Configuration
-- **SDA**: GPIO19
-- **SCL**: GPIO45
-- **Speed**: 400 kHz
+## Complete Pinout
 
-## Pinout Summary
-
+### Display RGB Interface
 ```
-Display Pins:
-  DE (Data Enable)    : GPIO18
-  VSYNC               : GPIO17
-  HSYNC               : GPIO16
-  PCLK (Pixel Clock)  : GPIO21
-  BL (Backlight)      : GPIO38
-  Command SPI:
-    CS                : GPIO39
-    SCK               : GPIO48
-    SDA/MOSI          : GPIO47
+Command SPI:
+  CS    : GPIO39
+  SCK   : GPIO48
+  MOSI  : GPIO47
 
-Display Data Pins (16-bit RGB):
-  Red   (R0-R4) : GPIO11,12,13,14,0
-  Green (G0-G5) : GPIO8,20,3,46,9,10
-  Blue  (B0-B4) : GPIO4,5,6,7,15
+RGB Sync Signals:
+  DE    : GPIO18 (Data Enable)
+  VSYNC : GPIO17 (Vertical Sync)
+  HSYNC : GPIO16 (Horizontal Sync)
+  PCLK  : GPIO21 (Pixel Clock)
 
-Sensors & Control:
-  OneWire Bus         : GPIO37
-  I2C SDA            : GPIO19
-  I2C SCL            : GPIO45
+RGB Data (16-bit RGB565):
+  Red   (R0-R4): GPIO11, 12, 13, 14, 0
+  Green (G0-G5): GPIO8, 20, 3, 46, 9, 10
+  Blue  (B0-B4): GPIO4, 5, 6, 7, 15
+
+Backlight:
+  BL    : GPIO38
+```
+
+### Peripheral I/O
+```
+Touch (GT911):
+  SDA   : GPIO19
+  SCL   : GPIO45
+  INT   : Not connected (optional)
+  RST   : Not connected (optional)
+
+Motor Driver (HR8833):
+  SDA   : GPIO36
+  SCL   : GPIO37
+
+Temperature Sensors (DS18B20):
+  Data  : GPIO35 (with 4.7kΩ pullup to 3.3V)
 ```
 
 ## Building and Flashing
 
 ### Prerequisites
-- PlatformIO installed
-- ESP32-S3 DevKit board or ESP32-4848S040 board
+- PlatformIO with ESP-IDF framework
+- ESP32-S3 board with PSRAM
+- USB-C cable for programming/power
 
 ### Build
 ```bash
-platformio run -e esp32-s3-devkitc-1
-# or for 4848S040 specific:
-platformio run -e 4848S040
+pio run
 ```
 
 ### Upload
 ```bash
-platformio run -t upload -e esp32-s3-devkitc-1
+pio run -t upload
 ```
 
 ### Monitor
 ```bash
-platformio run -t monitor -e esp32-s3-devkitc-1
+pio run -t monitor
 ```
 
-## Serial Commands
+### Clean Build
+```bash
+pio run -t clean
+pio run
+```
 
-### Control
-- `start` - Start automatic PID control (power ON)
-- `stop` - Stop controller (power OFF)
-- `pwm <val>` - Set manual PWM (-15000 to +15000)
+## User Interfaces
 
-### Monitoring
-- `status` - Show current controller status
-- `temp` - Show current temperature readings
-- `bl 0|1` - Control backlight (0=off, 1=on)
+### 1. LVGL Touch UI
 
-### Configuration
-- `setpoint <temp>` - Set target temperature (°C)
-- `kp <value>` - Set proportional gain
-- `ki <value>` - Set integral gain
-- `kd <value>` - Set derivative gain
-- `save` - Save configuration to EEPROM
+The main UI displays on the 480x480 screen with touch controls:
 
-### Other
-- `help` - Show all available commands
+**Main Screen:**
+- Temperature displays (Inlet, Outlet, Average)
+- Target setpoint display
+- Motor PWM indicator
+- Real-time temperature chart (3 series: inlet, outlet, setpoint)
+- Status indicator (RUNNING/STOPPED)
 
-## PID Controller Defaults
+**Touch Controls:**
+- **Setpoint Slider**: Adjust target temperature (10-40°C)
+- **Kp Slider**: Proportional gain (0-500)
+- **Ki Slider**: Integral gain (0-20)
+- **Kd Slider**: Derivative gain (0-100)
+- **START Button**: Enable PID control
+- **STOP Button**: Disable control and stop motor
+- **SAVE Button**: Save configuration to NVS
 
+### 2. Serial Commands
+
+Connect via USB serial at 115200 baud:
+
+**Control:**
+```
+start              - Start automatic PID control
+stop               - Stop controller and motor
+pwm <value>        - Manual PWM (-15000 to +15000)
+```
+
+**Monitoring:**
+```
+status             - Show complete system status
+temp               - Show temperature readings
+```
+
+**Configuration:**
+```
+setpoint <value>   - Set target temperature (°C)
+kp <value>         - Set proportional gain
+ki <value>         - Set integral gain
+kd <value>         - Set derivative gain
+save               - Save configuration to NVS
+load               - Load configuration from NVS
+```
+
+**Display:**
+```
+bl <0-100>         - Set backlight brightness (0-100%)
+```
+
+**Other:**
+```
+help               - Show all commands
+```
+
+### 3. Web Interface
+
+Access via WiFi (configure SSID/password in main.c):
+
+**URL:** `http://<ESP32_IP>/`
+
+**Features:**
+- Real-time temperature display
+- Live temperature chart (60-second history)
+- Interactive sliders for setpoint and PID parameters
+- START/STOP/SAVE buttons
+- Auto-refresh every 1 second
+- REST API endpoints
+
+**API Endpoints:**
+- `GET  /api/status` - Get current status (JSON)
+- `POST /api/start` - Start PID control
+- `POST /api/stop` - Stop control
+- `POST /api/save` - Save configuration
+- `POST /api/setpoint?v=<value>` - Set setpoint
+- `POST /api/kp?v=<value>` - Set Kp
+- `POST /api/ki?v=<value>` - Set Ki
+- `POST /api/kd?v=<value>` - Set Kd
+
+## PID Controller
+
+### Default Parameters
 - **Setpoint**: 25.0°C
 - **Kp (Proportional)**: 100.0
 - **Ki (Integral)**: 5.0
 - **Kd (Derivative)**: 20.0
 - **Sample Time**: 1000ms
 
-## Control Modes
+### Tuning Guide
+1. **Start with defaults** - Test system response
+2. **Increase Kp** - For faster response (may cause oscillation)
+3. **Adjust Ki** - To eliminate steady-state error
+4. **Adjust Kd** - To reduce overshoot and oscillation
+5. **Save** - Persist settings to NVS
 
-### Automatic Mode
-- Enabled with `start` command
-- PID controller actively regulates temperature
-- Motor receives calculated control output
-- Serial output shows control status
+### Control Range
+- **Output**: -15000 to +15000
+- **Negative values**: Cooling (CCW rotation)
+- **Positive values**: Heating (CW rotation)
+- **Zero**: Motor stopped
 
-### Manual Mode
-- Enabled with `pwm <value>` command
-- Direct PWM control to motor
-- Bypasses PID controller
-- Useful for testing and calibration
+## Configuration Storage (NVS)
 
-### Stopped Mode
-- Motor is powered off
-- No temperature regulation
-- Default on startup
-
-## Configuration Storage (EEPROM)
-
-Configuration is stored in EEPROM at address 0 with magic number validation:
+Settings are automatically saved to Non-Volatile Storage:
 - Setpoint temperature
 - PID gains (Kp, Ki, Kd)
-- 4-byte magic number (0xC0DEBABE)
+- Magic number for validation (0xC0DEBABE)
 
-Use `save` command to persist changes.
+**Auto-load**: Configuration loads on boot
+**Manual save**: Use `save` command or SAVE button
+**Reset**: Flash erase will reset to defaults
+
+## Architecture
+
+### Task Structure
+- **Main Loop**: Serial command processing
+- **Control Task**: PID computation and motor control (1Hz)
+- **UI Update Task**: LVGL display updates (5Hz)
+- **LVGL Timer Task**: LVGL internal timer (500Hz)
+- **Sensor Timer**: Non-blocking temperature conversions (750ms)
+
+### Non-Blocking Design
+- Temperature conversions run in timer callbacks
+- Main loop has minimal delays (10ms)
+- LVGL runs in separate task with mutex protection
+- PID computations are time-based, not blocking
+
+## Wiring Guide
+
+### Temperature Sensors
+```
+DS18B20 #1 (Inlet):
+  VDD  → 3.3V
+  GND  → GND
+  Data → GPIO35 (with 4.7kΩ pullup to 3.3V)
+
+DS18B20 #2 (Outlet):
+  VDD  → 3.3V
+  GND  → GND
+  Data → GPIO35 (parallel with sensor #1)
+```
+
+### Motor Driver
+```
+HR8833 Module:
+  VCC → 5V (or motor power supply)
+  GND → GND
+  SDA → GPIO36
+  SCL → GPIO37
+
+Motor Outputs:
+  MA+ → TEC1-12706 positive
+  MA- → TEC1-12706 negative
+```
+
+### Touch Controller
+```
+GT911 Touch:
+  VCC → 3.3V
+  GND → GND
+  SDA → GPIO19
+  SCL → GPIO45 (may need external 4.7kΩ pullup)
+```
 
 ## Troubleshooting
 
-### Display not showing anything
-- Verify GPIO pins match your hardware
-- Check backlight is ON (should see slight glow)
-- Ensure GFX Library is installed and compatible version
+### Display Issues
+- **Blank screen**: Check backlight on GPIO38, verify RGB data pins
+- **Garbled display**: Verify pixel clock frequency (12MHz)
+- **No response**: Check ST7701S SPI initialization
 
-### Temperature sensors not detected
-- Check OneWire bus wiring on GPIO37
-- Verify pull-up resistor (~4.7kΩ) is present
-- Use `temp` command to see readings
+### Touch Not Working
+- **No touch response**: Verify GT911 I2C on GPIO19/45
+- **GPIO45 issue**: Add external 4.7kΩ pullup to 3.3V
+- **Wrong coordinates**: Check swap_xy, mirror_x, mirror_y settings
 
-### Motor not responding
-- Verify I2C communication on GPIO19/45
-- Check HR8833 I2C address (default 0x30)
-- Monitor I2C bus with oscilloscope
+### Temperature Sensors
+- **No sensors found**: Check OneWire pullup resistor (4.7kΩ)
+- **Incorrect readings**: Verify 12-bit resolution, check power
+- **Only one sensor**: Check parallel wiring of both sensors
 
-### Serial communication issues
-- Verify USB CDC is enabled (ARDUINO_USB_CDC_ON_BOOT)
-- Check baud rate: 115200
-- Ensure proper USB cable and driver
+### Motor Control
+- **No motor response**: Verify HR8833 I2C on GPIO36/37
+- **Wrong direction**: Swap motor wires or invert PWM sign
+- **Insufficient power**: Check motor power supply (not ESP32 power)
+
+### WiFi/Web Server
+- **Can't connect**: Update SSID/password in main.c
+- **No IP address**: Check WiFi credentials and router
+- **Web page not loading**: Verify HTTP server started after WiFi connection
+
+## Safety Considerations
+
+1. **Temperature Limits**: Implement software limits for max/min setpoints
+2. **Power Supply**: Use adequate power for TEC (may draw several amps)
+3. **Heat Dissipation**: Ensure proper heatsink on TEC cold/hot sides
+4. **Sensor Validation**: Check for sensor failures (readings < -50°C or > 125°C)
+5. **Emergency Stop**: Use STOP command or button to halt operation
+
+## Project Structure
+
+```
+.
+├── CMakeLists.txt              # Top-level CMake
+├── platformio.ini              # PlatformIO config (ESP-IDF)
+├── partitions.csv              # Partition table
+├── sdkconfig.defaults          # ESP-IDF configuration
+├── main/
+│   ├── CMakeLists.txt          # Component CMake
+│   ├── idf_component.yml       # Dependencies (LVGL, GT911)
+│   ├── lv_conf.h               # LVGL configuration
+│   ├── board_config.h          # Pin and hardware definitions
+│   ├── main.c                  # Application entry point
+│   ├── display_driver.[ch]     # ST7701S + LVGL initialization
+│   ├── touch_driver.[ch]       # GT911 touch driver
+│   ├── sensor_driver.[ch]      # DS18B20 OneWire driver
+│   ├── motor_driver.[ch]       # HR8833 I2C motor control
+│   ├── pid_controller.[ch]     # PID algorithm
+│   ├── nvs_storage.[ch]        # Configuration persistence
+│   ├── serial_commands.[ch]    # Serial command parser
+│   ├── web_server.[ch]         # HTTP server + REST API
+│   └── ui_manager.[ch]         # LVGL UI implementation
+└── README.md                   # This file
+```
 
 ## Dependencies
 
-See `platformio.ini` for complete library list:
-- moononournation/GFX Library for Arduino
-- milesburton/DallasTemperature
-- paulstoffregen/OneWire
-- br3ttb/Arduino-PID-Library
-- wemos/LOLIN_I2C_MOTOR_Library
-- me-no-dev/ESPAsyncWebServer
-- me-no-dev/AsyncTCP
+Managed via `idf_component.yml`:
+- **lvgl/lvgl**: v8.3.x (UI library)
+- **espressif/esp_lcd_touch_gt911**: v1.0.x (Touch driver)
 
-## Future Enhancements
-
-- [ ] Web dashboard interface
-- [ ] Data logging to SD card
-- [ ] Touchscreen support (GT911)
-- [ ] Multi-zone control
-- [ ] Auto-tuning PID parameters
-- [ ] Safety interlocks
-- [ ] Statistics and reporting
+Built-in ESP-IDF components:
+- esp_lcd (RGB panel driver)
+- esp_http_server (Web server)
+- nvs_flash (Storage)
+- driver (I2C, SPI, GPIO, etc.)
 
 ## License
 
@@ -190,8 +360,22 @@ See LICENSE file
 
 ## References
 
-- [GFX Library Documentation](https://github.com/moononournation/Arduino_GFX)
-- [DallasTemperature Library](https://github.com/milesburton/Arduino-Temperature-Control-Library)
-- [PID Library](https://github.com/br3ttb/Arduino-PID-Library)
+- [ESP-IDF Programming Guide](https://docs.espressif.com/projects/esp-idf/en/latest/)
+- [LVGL Documentation](https://docs.lvgl.io/)
+- [ST7701S Datasheet](https://www.displayfuture.com/Display/datasheet/controller/ST7701.pdf)
+- [DS18B20 Datasheet](https://www.analog.com/media/en/technical-documentation/data-sheets/DS18B20.pdf)
 - [LOLIN I2C Motor Driver](https://github.com/wemos/LOLIN_I2C_MOTOR_Library)
-- [OneWire Protocol](https://www.maximintegrated.com/en/design/technical-documents/app-notes/1/120.html)
+- [GT911 Touch Controller](https://github.com/goodix/gt9xx_driver_generic)
+
+## Pin Change Notes
+
+**Updated from original Arduino implementation:**
+- **OneWire**: GPIO37 → GPIO35 (as per requirements)
+- **HR8833 I2C**: GPIO19/45 → GPIO36/37 (as per requirements)
+- **GT911 Touch**: Uses GPIO19/45 (see board_config.h for rationale)
+
+**GPIO45 Consideration:**
+GPIO45 may be input-only on some ESP32-S3 variants. If GT911 touch doesn't work:
+1. Add external 4.7kΩ pullup resistor from GPIO45 to 3.3V
+2. Or change SCL to GPIO2 or GPIO1 in board_config.h
+3. Document the change in your specific hardware setup
